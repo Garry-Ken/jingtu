@@ -14,28 +14,54 @@ let session: ort.InferenceSession | null = null
 let imageInput = ''
 let maskInput = ''
 
+// worker 内显式 Cache Storage:不依赖 SW 接管时序(首访 worker 可能不受控,fetch 会绕过 SW),
+// 且 dev 环境(无 SW)也免重复下载。SW 清理时须放过此缓存名。
+const MODEL_CACHE = 'jingtu-model-v1'
+
 async function fetchModel(url: string): Promise<Uint8Array> {
+  try {
+    const hit = await (await caches.open(MODEL_CACHE)).match(url)
+    if (hit) {
+      const buf = new Uint8Array(await hit.arrayBuffer())
+      post({ type: 'progress', phase: 'download', loaded: buf.length, total: buf.length })
+      return buf
+    }
+  } catch {
+    /* caches 不可用(非安全上下文)则直接网络 */
+  }
   const res = await fetch(url)
   if (!res.ok) throw new Error(`模型下载失败 HTTP ${res.status}`)
   const total = Number(res.headers.get('content-length') ?? 0)
-  if (!res.body) return new Uint8Array(await res.arrayBuffer())
-  const reader = res.body.getReader()
-  const chunks: Uint8Array[] = []
-  let loaded = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) {
-      chunks.push(value)
-      loaded += value.length
-      post({ type: 'progress', phase: 'download', loaded, total })
+  let buf: Uint8Array
+  if (!res.body) {
+    buf = new Uint8Array(await res.arrayBuffer())
+  } else {
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let loaded = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        chunks.push(value)
+        loaded += value.length
+        post({ type: 'progress', phase: 'download', loaded, total })
+      }
+    }
+    buf = new Uint8Array(loaded)
+    let off = 0
+    for (const c of chunks) {
+      buf.set(c, off)
+      off += c.length
     }
   }
-  const buf = new Uint8Array(loaded)
-  let off = 0
-  for (const c of chunks) {
-    buf.set(c, off)
-    off += c.length
+  try {
+    await (await caches.open(MODEL_CACHE)).put(
+      url,
+      new Response(buf.slice().buffer as ArrayBuffer, { headers: { 'content-type': 'application/octet-stream' } }),
+    )
+  } catch {
+    /* 缓存失败不影响使用 */
   }
   return buf
 }
