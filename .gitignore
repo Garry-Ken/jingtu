@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/ort/
+test-assets/
+*.tsbuildinfo
+*.local
+.DS_Store
