@@ -9,7 +9,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const src = join(root, 'node_modules', 'onnxruntime-web', 'dist')
 const dst = join(root, 'public', 'ort')
 
-const WANTED = /^ort-wasm-simd-threaded(\.jsep)?\.(wasm|mjs)$/
+const WANTED = /^ort-wasm-simd-threaded(\.(jsep|jspi|asyncify))?\.(wasm|mjs)$/
 
 const names = (await readdir(src)).filter((n) => WANTED.test(n))
 if (names.length < 4) {
